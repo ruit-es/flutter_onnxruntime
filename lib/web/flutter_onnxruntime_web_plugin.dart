@@ -150,16 +150,16 @@ class FlutterOnnxruntimeWebPlugin extends FlutterOnnxruntimePlatform {
 
       // Set other options like intraOpNumThreads, interOpNumThreads if needed
       if (options.containsKey('intraOpNumThreads')) {
-        jsOptions.setProperty('intraOpNumThreads'.toJS, options['intraOpNumThreads']);
+        jsOptions.setProperty('intraOpNumThreads'.toJS, _toJSAny(options['intraOpNumThreads']));
       }
 
       if (options.containsKey('interOpNumThreads')) {
-        jsOptions.setProperty('interOpNumThreads'.toJS, options['interOpNumThreads']);
+        jsOptions.setProperty('interOpNumThreads'.toJS, _toJSAny(options['interOpNumThreads']));
       }
 
       // Handle graph optimization level
       if (options.containsKey('graphOptimizationLevel')) {
-        jsOptions.setProperty('graphOptimizationLevel'.toJS, options['graphOptimizationLevel']);
+        jsOptions.setProperty('graphOptimizationLevel'.toJS, _toJSAny(options['graphOptimizationLevel']));
       }
 
       // Add more options as needed
@@ -226,17 +226,34 @@ class FlutterOnnxruntimeWebPlugin extends FlutterOnnxruntimePlatform {
   // Helper JS interop utilities
   JSObject createJSObject() => objectConstructor.callAsConstructor();
 
+  /// Converts a Dart value to a JSAny for passing to JS interop.
+  ///
+  /// In dart2wasm, Dart types (String, int, double, etc.) are NOT the same as
+  /// their JS counterparts (JSString, JSNumber, etc.) and must be explicitly
+  /// converted. In dart2js they happen to be identical, so missing conversions
+  /// only surface at runtime under dart2wasm (e.g. "Runtime type check failed").
+  JSAny? _toJSAny(dynamic value) {
+    if (value == null) return null;
+    if (value is JSAny) return value;
+    if (value is String) return value.toJS;
+    if (value is int) return value.toJS;
+    if (value is double) return value.toJS;
+    if (value is bool) return value.toJS;
+    // Fallback: assume it's already a JSAny-compatible type
+    return value as JSAny?;
+  }
+
   // Method overloads for different argument counts
   dynamic callMethod0(JSObject obj, String method) {
     return obj.callMethod(method.toJS);
   }
 
   dynamic callMethod1(JSObject obj, String method, dynamic arg1) {
-    return obj.callMethod(method.toJS, arg1);
+    return obj.callMethod(method.toJS, _toJSAny(arg1));
   }
 
   dynamic callMethod2(JSObject obj, String method, dynamic arg1, dynamic arg2) {
-    return obj.callMethod(method.toJS, arg1, arg2);
+    return obj.callMethod(method.toJS, _toJSAny(arg1), _toJSAny(arg2));
   }
 
   // General case that routes to specific methods
@@ -250,13 +267,21 @@ class FlutterOnnxruntimeWebPlugin extends FlutterOnnxruntimePlatform {
         return callMethod2(obj, method, args[0], args[1]);
       default:
         // For 3+ arguments, fall back to VarArgs if needed
-        // Note: the cast does not work properly at the moment
-        return obj.callMethodVarArgs(method.toJS, args.cast<JSAny?>());
+        return obj.callMethodVarArgs(
+          method.toJS,
+          args.map(_toJSAny).toList(),
+        );
     }
   }
 
   JSObject jsArrayFrom(List<dynamic> list) {
-    return callMethod(arrayConstructor, 'from', [list]);
+    // Convert each Dart element to its JS equivalent before passing to
+    // Array.from(), which expects a JS-iterable source.
+    final jsArray = arrayConstructor.callAsConstructor<JSObject>();
+    for (final item in list) {
+      jsArray.callMethod('push'.toJS, _toJSAny(item));
+    }
+    return jsArray;
   }
 
   Future<T> promiseToFuture<T extends JSAny?>(JSObject promise) {
