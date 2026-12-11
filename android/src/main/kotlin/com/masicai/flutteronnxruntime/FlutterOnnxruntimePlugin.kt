@@ -451,7 +451,6 @@ class FlutterOnnxruntimePlugin : FlutterPlugin, MethodCallHandler {
                                             }
                                         }
                                     }
-                                    outputValue is OnnxTensor -> outputValue
                                     else -> null
                                 }
 
